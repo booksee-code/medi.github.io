@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>慢病用药小管家 MVP 2.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    <style>
+        [x-cloak] { display: none !important; }
+        .ios-shadow { box-shadow: 0 4px 15px -3px rgba(0, 0, 0, 0.07); }
+        .bg-medical { background-color: #f8fafc; }
+    </style>
+</head>
+<body class="bg-gray-100" x-data="medApp()" x-init="init()">
+
+    <!-- 手机外壳容器 -->
+    <div class="max-w-md mx-auto bg-medical min-h-screen shadow-2xl relative flex flex-col overflow-hidden" x-cloak>
+        
+        <!-- 顶部标题栏 -->
+        <div class="bg-blue-600 text-white px-4 pt-10 pb-4 flex justify-between items-center shrink-0">
+            <h1 class="text-xl font-bold" x-text="viewTitle"></h1>
+            <div class="text-xs opacity-80" x-show="view === 'home'">今日进度: <span x-text="progress"></span>%</div>
+        </div>
+
+        <!-- 页面主体 -->
+        <main class="flex-1 overflow-y-auto pb-24">
+            
+            <!-- 1. 工作台 (Home) -->
+            <div x-show="view === 'home'" class="p-4 space-y-4">
+                <!-- 进度条 -->
+                <div class="bg-white p-4 rounded-2xl ios-shadow">
+                    <div class="flex justify-between text-sm mb-2 text-gray-500">
+                        <span>今日服药任务</span>
+                        <span x-text="completedCount + '/' + schedule.length"></span>
+                    </div>
+                    <div class="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
+                        <div class="bg-blue-500 h-full transition-all duration-500" :style="'width:' + progress + '%'"></div>
+                    </div>
+                </div>
+
+                <!-- 日程列表 -->
+                <div class="space-y-3">
+                    <template x-for="task in schedule" :key="task.id">
+                        <div class="bg-white p-4 rounded-2xl ios-shadow border-l-4 transition-all" 
+                             :class="task.done ? 'border-green-400 opacity-70' : 'border-blue-500'">
+                            <div class="flex justify-between items-start">
+                                <div @click="openEdit(task.medId)">
+                                    <div class="font-bold text-gray-800 text-lg" x-text="task.name"></div>
+                                    <div class="text-sm text-gray-500 mt-1">
+                                        <span class="bg-gray-100 px-2 py-0.5 rounded text-blue-600 font-medium" x-text="task.time"></span>
+                                        <span class="ml-2" x-text="task.dosage"></span>
+                                    </div>
+                                </div>
+                                <button @click="toggleTask(task)" 
+                                    class="rounded-full p-2 transition-colors"
+                                    :class="task.done ? 'bg-green-100 text-green-600' : 'bg-blue-50 text-blue-600'">
+                                    <i :data-lucide="task.done ? 'check-circle-2' : 'circle'" class="w-8 h-8"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                    <div x-show="schedule.length === 0" class="text-center py-12 text-gray-400">
+                        今日暂无用药任务，请先添加药品
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. 录入/编辑页 (Add/Edit) -->
+            <div x-show="view === 'edit'" class="p-4 space-y-6">
+                <div class="bg-white p-5 rounded-2xl ios-shadow space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">药品名称</label>
+                        <input type="text" x-model="form.name" placeholder="如：阿司匹林肠溶片" class="w-full border-gray-200 border rounded-xl px-4 py-3 focus:ring-2 focus:ring-blue-500 outline-none">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">单次剂量</label>
+                            <input type="text" x-model="form.dosage" placeholder="如：1片" class="w-full border-gray-200 border rounded-xl px-4 py-3 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">服药频率</label>
+                            <select x-model.number="form.freq" @change="updateTimeSlots" class="w-full border-gray-200 border rounded-xl px-4 py-3 outline-none bg-white">
+                                <option value="1">每日1次</option>
+                                <option value="2">每日2次</option>
+                                <option value="3">每日3次</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- 动态时间设置 -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">服药时间点设定</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <template x-for="(t, index) in form.times" :key="index">
+                                <input type="time" x-model="form.times[index]" class="border-gray-100 border bg-gray-50 rounded-lg px-3 py-2 text-sm outline-none">
+                            </template>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4 border-t pt-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">当前库存总量</label>
+                            <input type="number" x-model.number="form.stock" class="w-full border-gray-200 border rounded-xl px-4 py-3 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">低库存预警值</label>
+                            <input type="number" x-model.number="form.threshold" class="w-full border-gray-200 border rounded-xl px-4 py-3 outline-none">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">备注/医嘱</label>
+                        <textarea x-model="form.memo" rows="2" placeholder="如：饭后服用" class="w-full border-gray-200 border rounded-xl px-4 py-3 outline-none text-sm"></textarea>
+                    </div>
+                </div>
+
+                <div class="flex gap-3">
+                    <button @click="view = 'home'" class="flex-1 bg-gray-200 text-gray-700 font-bold py-4 rounded-2xl">取消</button>
+                    <button @click="saveMed" class="flex-[2] bg-blue-600 text-white font-bold py-4 rounded-2xl shadow-lg shadow-blue-200">完成保存</button>
+                </div>
+                
+                <button x-show="form.id" @click="deleteMed" class="w-full text-red-500 text-sm font-medium py-2">删除该药品</button>
+            </div>
+
+            <!-- 3. 药箱页 (Inventory) -->
+            <div x-show="view === 'box'" class="p-4 space-y-3">
+                <template x-for="med in meds" :key="med.id">
+                    <div @click="openEdit(med.id)" class="bg-white p-4 rounded-2xl ios-shadow flex items-center justify-between group active:scale-95 transition-transform">
+                        <div class="flex items-center space-x-4">
+                            <div class="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600">
+                                <i data-lucide="pill"></i>
+                            </div>
+                            <div>
+                                <div class="font-bold text-gray-800" x-text="med.name"></div>
+                                <div class="text-xs text-gray-400 mt-1">
+                                    库存量：<span :class="med.stock <= med.threshold ? 'text-red-500 font-bold' : 'text-gray-600'" x-text="med.stock"></span>
+                                    <span x-text="med.unit || '片'"></span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-xs font-medium px-2 py-1 rounded-full" 
+                                 :class="med.stock <= med.threshold ? 'bg-red-50 text-red-500' : 'bg-green-50 text-green-600'">
+                                <span x-text="calculateDays(med)"></span>
+                            </div>
+                            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-300 inline mt-1"></i>
+                        </div>
+                    </div>
+                </template>
+                <div x-show="meds.length === 0" class="text-center py-12 text-gray-400">
+                    药箱空空的，快去添加药品吧
+                </div>
+            </div>
+
+        </main>
+
+        <!-- 底部导航栏 -->
+        <nav class="absolute bottom-0 w-full bg-white border-t flex justify-around items-end pb-6 pt-2 shrink-0">
+            <button @click="view = 'home'" class="flex flex-col items-center flex-1" :class="view === 'home' ? 'text-blue-600' : 'text-gray-400'">
+                <i data-lucide="layout-dashboard" class="w-6 h-6"></i>
+                <span class="text-[10px] mt-1 font-medium">日程</span>
+            </button>
+            <button @click="openAdd" class="flex flex-col items-center flex-1">
+                <div class="bg-blue-600 text-white p-3 rounded-2xl -mt-6 shadow-lg shadow-blue-200">
+                    <i data-lucide="plus" class="w-6 h-6"></i>
+                </div>
+                <span class="text-[10px] mt-1 font-medium text-gray-400">添加药品</span>
+            </button>
+            <button @click="view = 'box'" class="flex flex-col items-center flex-1" :class="view === 'box' ? 'text-blue-600' : 'text-gray-400'">
+                <i data-lucide="package" class="w-6 h-6"></i>
+                <span class="text-[10px] mt-1 font-medium">药箱</span>
+            </button>
+        </nav>
+
+        <!-- 简单的吐司提示 -->
+        <div x-show="toast" x-transition class="absolute bottom-24 left-1/2 -translate-x-1/2 bg-gray-800 text-white px-4 py-2 rounded-full text-sm z-50" x-text="toast"></div>
+    </div>
+
+    <script>
+        function medApp() {
+            return {
+                view: 'home', // home, edit, box
+                toast: '',
+                meds: [], // 存储药品元数据
+                schedule: [], // 存储今日生成的动态任务列表
+                form: { id: null, name: '', dosage: '', freq: 1, times: ['08:00'], stock: 30, threshold: 5, memo: '' },
+
+                init() {
+                    // 初始化预填一些演示数据
+                    this.meds = [
+                        { id: 1, name: '阿司匹林', dosage: '1片', freq: 1, times: ['08:00'], stock: 25, threshold: 5, memo: '饭后服' }
+                    ];
+                    this.refreshSchedule();
+                    this.$watch('view', () => setTimeout(() => lucide.createIcons(), 50));
+                    lucide.createIcons();
+                },
+
+                get viewTitle() {
+                    if (this.view === 'home') return '我的日程';
+                    if (this.view === 'box') return '药箱库存';
+                    return this.form.id ? '编辑药品信息' : '添加新药品';
+                },
+
+                get completedCount() {
+                    return this.schedule.filter(t => t.done).length;
+                },
+
+                get progress() {
+                    if (this.schedule.length === 0) return 0;
+                    return Math.round((this.completedCount / this.schedule.length) * 100);
+                },
+
+                // 核心逻辑：基于药品规则生成今日日程
+                refreshSchedule() {
+                    const newSchedule = [];
+                    this.meds.forEach(med => {
+                        med.times.forEach((time, index) => {
+                            // 实际开发中这里会从数据库加载今日已打卡记录
+                            newSchedule.push({
+                                id: `${med.id}-${index}`,
+                                medId: med.id,
+                                name: med.name,
+                                dosage: med.dosage,
+                                time: time,
+                                done: false
+                            });
+                        });
+                    });
+                    // 按时间排序
+                    this.schedule = newSchedule.sort((a, b) => a.time.localeCompare(b.time));
+                },
+
+                updateTimeSlots() {
+                    const count = this.form.freq;
+                    const defaultTimes = ['08:00', '12:00', '18:00'];
+                    this.form.times = defaultTimes.slice(0, count);
+                },
+
+                openAdd() {
+                    this.form = { id: null, name: '', dosage: '', freq: 1, times: ['08:00'], stock: 30, threshold: 5, memo: '' };
+                    this.view = 'edit';
+                },
+
+                openEdit(medId) {
+                    const med = this.meds.find(m => m.id === medId);
+                    this.form = JSON.parse(JSON.stringify(med)); // 深拷贝
+                    this.view = 'edit';
+                },
+
+                saveMed() {
+                    if (!this.form.name) return this.showToast('请输入药品名称');
+                    
+                    if (this.form.id) {
+                        // 更新逻辑
+                        const index = this.meds.findIndex(m => m.id === this.form.id);
+                        this.meds[index] = JSON.parse(JSON.stringify(this.form));
+                        this.showToast('已更新计划');
+                    } else {
+                        // 新增逻辑
+                        const newMed = JSON.parse(JSON.stringify(this.form));
+                        newMed.id = Date.now();
+                        this.meds.push(newMed);
+                        this.showToast('添加成功');
+                    }
+                    
+                    this.refreshSchedule();
+                    this.view = 'home';
+                },
+
+                deleteMed() {
+                    this.meds = this.meds.filter(m => m.id !== this.form.id);
+                    this.refreshSchedule();
+                    this.view = 'home';
+                    this.showToast('药品已移除');
+                },
+
+                toggleTask(task) {
+                    task.done = !task.done;
+                    // 同步库存逻辑
+                    const med = this.meds.find(m => m.id === task.medId);
+                    if (med) {
+                        // 简单处理：假设剂量输入为 "X片" 这种格式，尝试提取数字
+                        const dosageNum = parseInt(med.dosage) || 1;
+                        if (task.done) {
+                            med.stock -= dosageNum;
+                        } else {
+                            med.stock += dosageNum;
+                        }
+                    }
+                    if (task.done) this.showToast('打卡成功！记得多喝水');
+                },
+
+                calculateDays(med) {
+                    const dailyDose = (parseInt(med.dosage) || 1) * med.freq;
+                    const days = Math.floor(med.stock / dailyDose);
+                    return days > 0 ? `约可吃 ${days} 天` : '库存不足';
+                },
+
+                showToast(msg) {
+                    this.toast = msg;
+                    setTimeout(() => this.toast = '', 2000);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
